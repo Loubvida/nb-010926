@@ -128,4 +128,43 @@ cleanup.push(()=>{texture.dispose();for(const m of [mesh,ring,beam,...rings,part
 anchor.onTargetFound=()=>{found=true;tone(520,.15,.025,740);$('play').disabled=false;$('replay').disabled=false;if(!complete){status(wanted?'Signal rétabli.':'Signal détecté. Touchez Lancer.');if(wanted)play();}};anchor.onTargetLost=()=>{found=false;cancelLoading();++playAttempt;hum(false);video.pause();$('play').disabled=true;$('replay').disabled=true;if(!complete)status('Signal perdu. Cadrez de nouveau le projecteur.');};
 await ar.start();active=true;$('panel').classList.add('active');$('heading').hidden=true;$('start').hidden=true;$('play').hidden=false;$('replay').hidden=false;$('stop').hidden=false;$('play').disabled=!found;$('replay').disabled=!found;status(found?'Signal détecté. Touchez Lancer.':'Recherche du projecteur…');renderer.setAnimationLoop(t=>{const s=video.currentTime;const end=video.duration||28;mat.uniforms.time.value=t/1000;mat.uniforms.reveal.value=started?Math.min(1,s/.45,Math.max(0,(end-s)/.45)):0;mat.uniforms.glitch.value=Math.max(0,1-Math.abs(s-CUT_TIME)/.17);ring.material.opacity=.45+.15*Math.sin(t/350);const live=loading||(started&&!video.ended);beam.visible=live;beam.material.opacity=.045+.025*Math.sin(t/220);particles.visible=live;for(let i=0;i<48;i++){const f=(t*.00023+i/48)%1,ang=i*2.399+t*.0002;positions[i*3]=Math.cos(ang)*(.12+.18*f);positions[i*3+1]=Math.sin(ang)*(.12+.18*f);positions[i*3+2]=.02+f*.75;}pg.attributes.position.needsUpdate=true;for(let i=0;i<rings.length;i++){const f=(t*.0006+i/3)%1;rings[i].scale.setScalar(1+f*.9);rings[i].position.z=.015+f*.18;rings[i].material.opacity=live?.38*(1-f):0;}if(live&&wanted&&found&&!video.paused&&s>=CUT_TIME&&!transitionPlayed){transitionPlayed=true;staticBurst();}renderer.render(scene,camera);});
 }catch(e){console.error(e);await stop();status('Erreur : '+(e.message||e)+' Vérifiez Safari, HTTPS et les fichiers.');}finally{busy=false;$('start').disabled=false;}};
-$('backup').onclick=async()=>{if(busy)return;busy=true;try{await stop();const f=$('fallback');f.src=source;f.hidden=false;$('panel').classList.add('active');$('heading').hidden=true;$('start').hidden=true;$('backup').hidden=true;const close=document.createElement('button');close.textContent='Fermer la vidéo';$('panel').append(close);close.onclick=()=>{f.pause();f.hidden=true;close.remove();$('backup').hidden=false;$('start').hidden=false;$('heading').hidden=false;$('panel').classList.remove('active');status('Prêt.');};status('Mode vidéo provisoire — fond vert.');try{await f.play();}catch{status('Touchez Lecture sur la vidéo.');}}finally{busy=false;}};
+// Standalone final transmission: deliberately never uses the AR green-screen source.
+const backupSource='./assets/hologram_backup.mp4';
+let backupEpoch=0;
+const fallback=$('fallback');
+function backupMessage(message=''){
+  $('fallbackMessage').textContent=message;
+  $('fallbackMessage').hidden=!message;
+}
+$('fallbackClose').onclick=()=>{
+  ++backupEpoch;
+  fallback.pause();fallback.hidden=true;
+  fallback.removeAttribute('src');fallback.load();
+  $('fallbackClose').hidden=true;backupMessage();
+  $('panel').hidden=false;status('Prêt.');
+};
+fallback.addEventListener('playing',()=>{if(!fallback.hidden)backupMessage();});
+fallback.addEventListener('error',()=>{if(!fallback.hidden)backupMessage('Transmission vidéo indisponible. Fermez la vidéo puis réessayez.');});
+$('backup').onclick=async()=>{
+  if(busy||!fallback.hidden)return;
+  busy=true;
+  try{
+    const cameraWasActive=!!ar;
+    const stopping=stop();
+    if(cameraWasActive)await stopping;
+    const epoch=++backupEpoch;
+    $('panel').hidden=true;
+    $('fallbackClose').hidden=false;
+    fallback.hidden=false;
+    backupMessage();
+    fallback.src=backupSource;
+    try{
+      Promise.resolve(fallback.play()).catch(()=>{
+        if(epoch!==backupEpoch||fallback.hidden)return;
+        if(!fallback.error)backupMessage('Touchez Lecture pour lancer la transmission.');
+      });
+    }catch{
+      if(!fallback.error)backupMessage('Touchez Lecture pour lancer la transmission.');
+    }
+  }finally{busy=false;}
+};
